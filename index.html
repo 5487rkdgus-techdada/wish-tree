@@ -26,6 +26,10 @@ svg{shape-rendering:crispEdges}
 .orn svg{width:100%;height:100%}
 dialog{background:#fffdf5;color:#17264a;border:4px solid #d93b48;width:min(320px,90vw)}
 #cardMsg{white-space:pre-wrap;overflow-wrap:anywhere}
+#nav{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
+#nav button,#like{font:inherit;padding:8px 12px;border:3px solid #231a1a;background:#fbf3df;color:#231a1a;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+#like{margin-bottom:8px}
 </style>
 </head>
 <body>
@@ -36,6 +40,7 @@ dialog{background:#fffdf5;color:#17264a;border:4px solid #d93b48;width:min(320px
   <p>내년에 이루고 싶은 소원이나<br>받고 싶은 선물을 적어 주세요.<br><br>적은 소원은 트리에 걸리고,<br>다른 사람들도 볼 수 있어요.</p>
   <div id="tree"></div>
   <div id="friends"></div>
+  <div id="nav"><button id="prev" type="button">이전 트리</button><span id="page"></span><button id="next" type="button">다음 트리</button></div>
   <p id="status" role="status">소원을 불러오는 중이에요.</p>
   <form id="form">
     <input id="nickname" maxlength="20" placeholder="닉네임 (비우면 익명)" aria-label="닉네임">
@@ -49,6 +54,7 @@ dialog{background:#fffdf5;color:#17264a;border:4px solid #d93b48;width:min(320px
 </main>
 <dialog id="card">
   <p id="cardMsg"></p><p id="cardName"></p>
+  <button id="like" type="button"></button>
   <form method="dialog"><button class="main">닫기</button></form>
 </dialog>
 
@@ -95,39 +101,100 @@ $("tree").innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true">' +
 
 const cells = rows.slice(1).flatMap(([y,x,w]) => Array.from({length:w}, (_,i) => [x+i+.5, y+.5]))
   .map((c,i) => [c, (i*37) % 101]).sort((a,b) => a[1]-b[1]).map(a => a[0]);
-const seen = new Set();
+const PER = 40;               // 트리 한 그루에 다는 소원 수
+const wishes = new Map();     // 오래된 소원부터
+let page = 0, open = null, db;
+const store = {
+  get(){ try { return JSON.parse(localStorage.getItem("liked")) || []; } catch { return []; } },
+  set(v){ try { localStorage.setItem("liked", JSON.stringify(v)); } catch {} }
+};
+const liked = new Set(store.get());
+const pages = () => Math.max(1, Math.ceil(wishes.size / PER));
 
-function addWish(w){
-  if (seen.has(w.id)) return;
-  const [x,y] = cells[seen.size % cells.length];
-  seen.add(w.id);
-  const b = document.createElement("button");
-  b.className = "orn";
-  b.innerHTML = ICON[w.ornament] || ICON.star;
-  b.style.left = x*5 + "%";
-  b.style.top = y*5 + "%";
-  b.setAttribute("aria-label", w.nickname + "님의 소원 보기");
-  b.onclick = () => { $("cardMsg").textContent = w.message; $("cardName").textContent = "from. " + w.nickname; $("card").showModal(); };
-  $("tree").appendChild(b);
-  $("status").textContent = "트리에 소원 " + seen.size + "개가 달려 있어요.";
+function render(){
+  page = Math.min(Math.max(page, 0), pages() - 1);
+  $("tree").querySelectorAll(".orn").forEach(e => e.remove());
+  [...wishes.values()].slice(page*PER, (page+1)*PER).forEach((w,i) => {
+    const [x,y] = cells[i];
+    const b = document.createElement("button");
+    b.className = "orn";
+    b.innerHTML = ICON[w.ornament] || ICON.star;
+    b.style.left = x*5 + "%";
+    b.style.top = y*5 + "%";
+    const n = Math.min(w.likes || 0, 20);   // 좋아요가 많을수록 크고 밝게
+    if (n) {
+      b.style.filter = `drop-shadow(0 0 ${2+n/2}px #fff3a0) drop-shadow(0 0 ${n}px #ffc928)`;
+      b.style.transform = `translate(-50%,-50%) scale(${1+n/50})`;
+      b.style.zIndex = n;
+    }
+    b.setAttribute("aria-label", w.nickname + "님의 소원 보기, 좋아요 " + (w.likes||0) + "개");
+    b.onclick = () => show(w.id);
+    $("tree").appendChild(b);
+  });
+  $("page").textContent = `${page+1}번째 트리 / ${pages()}그루`;
+  $("prev").disabled = page === 0;
+  $("next").disabled = page === pages() - 1;
+  $("status").textContent = wishes.size ? `소원 ${wishes.size}개가 모였어요.` : "첫 번째 소원을 달아 주세요.";
 }
+
+function drawLike(){
+  const w = wishes.get(open);
+  $("like").textContent = (liked.has(open) ? "❤️ 공감했어요 " : "🤍 공감해요 ") + (w.likes || 0);
+  $("like").disabled = liked.has(open);
+}
+
+function show(id){
+  open = id;
+  const w = wishes.get(id);
+  $("cardMsg").textContent = w.message;
+  $("cardName").textContent = "from. " + w.nickname;
+  drawLike();
+  $("card").showModal();
+}
+
+function put(w){
+  wishes.set(w.id, w);
+  render();
+  if ($("card").open && open === w.id) drawLike();
+}
+
+$("prev").onclick = () => { page--; render(); };
+$("next").onclick = () => { page++; render(); };
+$("like").onclick = async () => {
+  const id = open;
+  $("like").disabled = true;
+  const {data, error} = await db.rpc("like_wish", {wish_id: id});
+  if (error) { $("like").textContent = "잠시 후 다시 눌러 주세요"; $("like").disabled = false; return; }
+  liked.add(id); store.set([...liked]);
+  put({...wishes.get(id), likes: data});
+};
 
 if (!SUPABASE_URL.startsWith("https://")) {
   $("status").textContent = "index.html에 Supabase URL과 키를 넣어 주세요.";
   $("form").onsubmit = e => e.preventDefault();
 } else {
-  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
   db.channel("wishes")
-    .on("postgres_changes", {event:"INSERT", schema:"public", table:"wishes"}, p => addWish(p.new))
+    .on("postgres_changes", {event:"*", schema:"public", table:"wishes"}, p => {
+      if (p.eventType === "DELETE") { wishes.delete(p.old.id); render(); }
+      else put(p.new);
+    })
     .subscribe();
 
-  db.from("wishes").select("*").order("created_at", {ascending:false}).limit(100)
-    .then(({data, error}) => {
+  (async () => {
+    const all = [];
+    for (let from = 0; ; from += 1000) {
+      const {data, error} = await db.from("wishes").select("*")
+        .order("created_at").order("id").range(from, from + 999);
       if (error) return $("status").textContent = "소원을 불러오지 못했어요. 새로고침해 주세요.";
-      $("status").textContent = "첫 번째 소원을 달아 주세요.";
-      data.reverse().forEach(addWish);
-    });
+      all.push(...data);
+      if (data.length < 1000) break;
+    }
+    all.forEach(w => wishes.set(w.id, w));
+    page = pages() - 1;
+    render();
+  })();
 
   $("form").onsubmit = async e => {
     e.preventDefault();
@@ -139,7 +206,9 @@ if (!SUPABASE_URL.startsWith("https://")) {
       .select().single();
     btn.disabled = false;
     if (error) return $("status").textContent = "소원을 달지 못했어요. 잠시 후 다시 눌러 주세요.";
-    addWish(data);
+    put(data);
+    page = pages() - 1;
+    render();
     $("message").value = "";
   };
 }
