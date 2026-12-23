@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>소원 트리</title>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&family=Pixelify+Sans:wght@700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#37663f;color:#f3f6ff;font-family:'Gowun Dodum',sans-serif;text-align:center}
+main{max-width:460px;margin:auto;padding:24px 16px 48px}
+h1{font:400 2.4rem 'Jua',sans-serif;margin:0 0 4px}
+#tree{position:relative;aspect-ratio:1;margin:16px 0}
+#tree svg{width:100%;height:100%;shape-rendering:crispEdges}
+.orn{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;padding:2px;border:0;background:none;font-size:22px;cursor:pointer;color:#ffe27a}
+form{display:grid;gap:8px;text-align:left}
+input,textarea,select,button.main{font:inherit;padding:12px;border:3px solid #0b132b;border-radius:0}
+button.main{background:#d93b48;color:#fff;font-family:'Jua';cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #ffe27a}
+small,#status{color:#fbf3df}
+h1{color:#fbf3df;text-shadow:3px 3px 0 #231a1a}
+.merry{font:700 clamp(2.2rem,11vw,3rem)/1 'Pixelify Sans',monospace;color:#fbf3df;text-shadow:4px 4px 0 #231a1a;margin:8px 0 12px}
+#lights{display:block;width:100%}
+#friends{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:12px solid #fbf3df;margin:-8px 0 12px}
+svg{shape-rendering:crispEdges}
+.orn svg{width:100%;height:100%}
+dialog{background:#fffdf5;color:#17264a;border:4px solid #d93b48;width:min(320px,90vw)}
+#cardMsg{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+  <div id="lights"></div>
+  <div class="merry">MERRY<br>CHRISTMAS</div>
+  <h1>소원 트리</h1>
+  <p>내년에 이루고 싶은 소원이나<br>받고 싶은 선물을 적어 주세요.<br><br>적은 소원은 트리에 걸리고,<br>다른 사람들도 볼 수 있어요.</p>
+  <div id="tree"></div>
+  <div id="friends"></div>
+  <p id="status" role="status">소원을 불러오는 중이에요.</p>
+  <form id="form">
+    <input id="nickname" maxlength="20" placeholder="닉네임 (비우면 익명)" aria-label="닉네임">
+    <textarea id="message" maxlength="200" rows="3" required placeholder="소원을 적어 주세요 (200자)" aria-label="소원"></textarea>
+    <select id="ornament" aria-label="장식">
+      <option value="star">★ 별</option><option value="heart">❤️ 하트</option><option value="gift">🎁 선물</option><option value="bell">🔔 종</option><option value="snowflake">❄️ 눈송이</option>
+    </select>
+    <button class="main">소원 달기</button>
+    <small>모두가 함께 보는 트리예요. 착한 말만 적어 주세요 😊<br>이름, 연락처 같은 개인정보는 적지 마세요.</small>
+  </form>
+</main>
+<dialog id="card">
+  <p id="cardMsg"></p><p id="cardName"></p>
+  <form method="dialog"><button class="main">닫기</button></form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ▼ 여기 두 줄만 본인 값으로 바꾸세요 (Secret / service_role 키는 절대 금지)
+const SUPABASE_URL = "https://triqpvlqvizfoitbcuao.supabase.co";
+const SUPABASE_KEY = "sb_publishable_ZmKU5pN-dTEqwBUXVkU64g_ihQT_K_q";
+
+const $ = id => document.getElementById(id);
+
+// 픽셀 그림: 글자 하나가 한 칸
+const C = {k:"#231a1a",r:"#d92d27",d:"#a81f22",w:"#fbf3df",s:"#f3bd8a",y:"#ffc928",b:"#b5662c",n:"#7a3f1d",g:"#37a267",c:"#8fd8ff"};
+const px = (map,width) => `<svg viewBox="0 0 ${map[0].length} ${map.length}" width="${width}" aria-hidden="true">` +
+  map.map((row,y) => [...row].map((ch,x) => C[ch] ? `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${C[ch]}"/>` : "").join("")).join("") + "</svg>";
+
+const ICON = {
+  star:px(["...k...","..kyk..","kkyyykk","kyyyyyk",".kyyyk.",".kykyk.",".kk.kk."],"100%"),
+  heart:px([".kk.kk.","krrkrrk","krwrrrk","krrrrrk",".krrrk.","..krk..","...k..."],"100%"),
+  gift:px([".ky.yk.","..kyk..","kkkykkk","krryrrk","kyyyyyk","krryrrk","kkkkkkk"],"100%"),
+  bell:px(["...k...","..kyk..",".kywyk.",".kyyyk.","kyyyyyk","kkkkkkk","...r..."],"100%"),
+  snowflake:px(["...c...",".c.c.c.","..ccc..","cccwccc","..ccc..",".c.c.c.","...c..."],"100%")
+};
+
+const santa = ["....kkkk....","...krrrrkk..","..krrrrrrkk.","..kwwwwwwkwk",".kwsssssswk.",".kwskssksw..",".kwwsddswwk.",".kwwwwwwwwk.","..krwwwwrk..",".krrrwwrrrk.","krkrrrrrrkrk","kwkkkyykkkwk",".kkrrrrrrkk.","..kwwwwwwk..","..kkk..kkk..",".kkkk..kkkk."];
+const deer = ["n.n.....n.n.",".nn.....nn..","..n.....n...","..kkkkkkk...",".kbbbbbbbk..",".kbkbbbkbk..","rrbbbbbbbk..","rrbbbbbbk...",".krrrrrrkkk.","..kbbbrbbbbk","..kbbbbbbbbk","..kbk..kbk..","..knk..knk.."];
+$("friends").innerHTML = px(santa,110) + "<span>" + px(deer,64) + px(deer,80) + "</span>";
+
+// 반짝 전구 줄
+const bulbs = ["#f0453c","#ffd83d","#3fae2a","#2f86d9"];
+$("lights").innerHTML = '<svg viewBox="0 0 80 8" width="100%" aria-hidden="true">' +
+  Array.from({length:10},(_,i) => { const x=i*8; return `<path d="M${x} 0h2v1h2v1h2v-1h2v-1" fill="none" stroke="#231a1a"/><rect x="${x+3}" y="2" width="2" height="1" fill="#231a1a"/><rect x="${x+2.5}" y="3" width="3" height="3" fill="${bulbs[i%4]}"/>`; }).join("") + "</svg>";
+
+// 픽셀 트리: [y, x, 너비] (20x20 칸)
+const rows = [[2,9,2],[3,8,4],[4,7,6],[5,6,8],[6,8,4],[7,7,6],[8,5,10],[9,4,12],[10,7,6],[11,5,10],[12,4,12],[13,3,14],[14,2,16],[15,1,18]];
+const R = (x,y,w,h,f) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"/>`;
+$("tree").innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true">' +
+  [[2,3],[17,2],[1,9],[18,8],[4,6],[16,5],[1,17],[19,12]].map(([x,y]) => R(x,y,.3,.3,"#fbf3df")).join("") +
+  rows.map(([y,x,w]) => R(x-.3,y-.3,w+.6,1.6,"#231a1a")).join("") +
+  R(7.7,15.7,4.6,4.3,"#231a1a") + R(8,16,4,4,"#7a3f1d") +
+  rows.map(([y,x,w]) => R(x,y,w,1.02,"#4fbf5f") + R(x+w/2,y,w/2,1.02,"#2e9a4c")).join("") +
+  [[5,6],[9,4],[12,4],[13,3],[14,2],[15,1]].map(([y,x]) => R(x,y+.6,2,.4,"#fbf3df") + R(20-x-2,y+.6,2,.4,"#fbf3df")).join("") +
+  R(9,0,2,3,"#231a1a") + R(8,1,4,1,"#ffc928") + R(9.3,.3,1.4,2.4,"#ffc928") + '</svg>';
+
+const cells = rows.slice(1).flatMap(([y,x,w]) => Array.from({length:w}, (_,i) => [x+i+.5, y+.5]))
+  .map((c,i) => [c, (i*37) % 101]).sort((a,b) => a[1]-b[1]).map(a => a[0]);
+const seen = new Set();
+
+function addWish(w){
+  if (seen.has(w.id)) return;
+  const [x,y] = cells[seen.size % cells.length];
+  seen.add(w.id);
+  const b = document.createElement("button");
+  b.className = "orn";
+  b.innerHTML = ICON[w.ornament] || ICON.star;
+  b.style.left = x*5 + "%";
+  b.style.top = y*5 + "%";
+  b.setAttribute("aria-label", w.nickname + "님의 소원 보기");
+  b.onclick = () => { $("cardMsg").textContent = w.message; $("cardName").textContent = "from. " + w.nickname; $("card").showModal(); };
+  $("tree").appendChild(b);
+  $("status").textContent = "트리에 소원 " + seen.size + "개가 달려 있어요.";
+}
+
+if (!SUPABASE_URL.startsWith("https://")) {
+  $("status").textContent = "index.html에 Supabase URL과 키를 넣어 주세요.";
+  $("form").onsubmit = e => e.preventDefault();
+} else {
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  db.channel("wishes")
+    .on("postgres_changes", {event:"INSERT", schema:"public", table:"wishes"}, p => addWish(p.new))
+    .subscribe();
+
+  db.from("wishes").select("*").order("created_at", {ascending:false}).limit(100)
+    .then(({data, error}) => {
+      if (error) return $("status").textContent = "소원을 불러오지 못했어요. 새로고침해 주세요.";
+      $("status").textContent = "첫 번째 소원을 달아 주세요.";
+      data.reverse().forEach(addWish);
+    });
+
+  $("form").onsubmit = async e => {
+    e.preventDefault();
+    const message = $("message").value.trim();
+    if (!message) return;
+    const btn = e.submitter; btn.disabled = true;
+    const {data, error} = await db.from("wishes")
+      .insert({nickname: $("nickname").value.trim() || "익명", message, ornament: $("ornament").value})
+      .select().single();
+    btn.disabled = false;
+    if (error) return $("status").textContent = "소원을 달지 못했어요. 잠시 후 다시 눌러 주세요.";
+    addWish(data);
+    $("message").value = "";
+  };
+}
+</script>
+</body>
+</html>
