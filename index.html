@@ -23,13 +23,24 @@ dialog{width:min(380px,94vw);max-height:92vh;background:#fbf6e9;border:6px doubl
 .big{font-size:1.7rem;white-space:pre-line}
 #who{white-space:pre-line}
 #news,#status{color:#fbf6e9}
+body{background:linear-gradient(#0b1030,#1d2257 55%,#4a1f3d) fixed}
+.paper,dialog{border-color:#c9a14a;box-shadow:0 0 24px #ffd97a55}
+.item{border:2px solid #c9a14a;border-radius:8px}
+.lights{text-align:center;letter-spacing:6px;animation:twinkle 1.4s ease-in-out infinite alternate}
+.year{color:#ffe29a;font:800 2.2rem 'Nanum Myeongjo',serif;text-align:center;text-shadow:0 0 14px #ffb84d;margin:6px 0 14px}
+.snow{position:fixed;top:-30px;color:#fff;opacity:.7;pointer-events:none;animation:fall linear infinite}
+@keyframes twinkle{to{opacity:.45}}
+@keyframes fall{to{translate:20px 110vh}}
+@media (prefers-reduced-motion:reduce){.snow,.lights{animation:none}.snow{display:none}}
 </style>
 </head>
 <body>
 <main>
+  <div class="lights" aria-hidden="true">🔴🟡🟢🔵🔴🟡🟢🔵</div>
+  <div class="year">✨ 2026 → 2027 ✨</div>
   <form id="form" class="paper">
     <h1>친 구 보 증 서</h1>
-    <p class="big">2027년,<br>너 나 보증 설 수 있어?</p>
+    <p class="big">올해도 수고했어 🥂<br>2027년,<br>너 나 보증 설 수 있어?</p>
     <input id="nickname" maxlength="20" required placeholder="내 이름(닉네임)" aria-label="내 이름">
     <textarea id="message" maxlength="200" rows="3" required placeholder="내년 목표 (예: 운동 100번 가기)" aria-label="내년 목표"></textarea>
     <button class="red">🖊️ 보증서 만들기</button>
@@ -50,9 +61,9 @@ dialog{width:min(380px,94vw);max-height:92vh;background:#fbf6e9;border:6px doubl
     <input id="vname" maxlength="20" placeholder="보증 설 내 이름" aria-label="보증인 이름">
     <select id="penalty" aria-label="실패하면 같이 할 벌칙"><option>커피 쏘기 ☕</option><option>치킨 쏘기 🍗</option><option>프사 일주일 바꾸기 🤡</option><option>노래 한 곡 부르기 🎤</option></select>
     <button class="red" id="yes" type="button">🖊️ 보증 선다</button>
-    <button id="no" type="button">🏃 도망간다</button>
   </div>
   <button id="share" type="button">📨 친구에게 보증 부탁하기</button>
+  <input id="link" readonly hidden aria-label="보증서 링크">
   <button id="like" type="button"></button>
   <button id="close" type="button">닫기</button>
 </dialog>
@@ -72,10 +83,10 @@ const wishes = new Map(), vouches = new Map();
 const load = k => { try { return new Set(JSON.parse(localStorage.getItem(k)) || []); } catch { return new Set(); } };
 const save = (k,set,id) => { set.add(id); try { localStorage.setItem(k, JSON.stringify([...set])); } catch {} };
 const liked = load("liked"), signed = load("vouched"), own = load("own");
-let open = null, shown = 10, dodges = 0;
+let open = null, shown = 10;
 
 const of = id => [...vouches.values()].filter(v => v.wish_id === id);
-const count = (id,ran) => of(id).filter(v => v.ran === ran).length;
+const signers = id => of(id).filter(v => !v.ran);
 const newest = m => [...m.values()].sort((a,b) => b.created_at.localeCompare(a.created_at));
 const el = (tag,text,cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
 
@@ -83,8 +94,8 @@ function item(w, label){
   const b = el("button", "", "item");
   b.type = "button";
   b.append(el("b", (label || "") + w.nickname + "의 2027 목표"), el("div", w.message),
-    el("small", `보증 ${count(w.id,false)}명 · 도망 ${count(w.id,true)}명 · 공감 ${w.likes || 0}`),
-    el("span", count(w.id,false) ? "보증\n완료" : "보증인\n구함", "stamp"));
+    el("small", `보증 ${signers(w.id).length}명 · 공감 ${w.likes || 0}`),
+    el("span", signers(w.id).length ? "보증\n완료" : "보증인\n구함", "stamp"));
   b.lastChild.style.whiteSpace = "pre";
   b.onclick = () => show(w.id);
   return b;
@@ -92,9 +103,8 @@ function item(w, label){
 
 function render(){
   const all = newest(wishes).sort((a,b) => (b.likes || 0) - (a.likes || 0));
-  const top = ran => all.filter(w => count(w.id,ran)).sort((a,b) => count(b.id,ran) - count(a.id,ran))[0];
-  const best = top(false), worst = top(true);
-  $("news").replaceChildren(...[best && item(best,"👑 보증왕 · "), worst && item(worst,"🏃 도망 최다 · ")].filter(Boolean));
+  const best = all.filter(w => signers(w.id).length).sort((a,b) => signers(b.id).length - signers(a.id).length)[0];
+  $("news").replaceChildren(...(best ? [item(best,"👑 보증왕 · ")] : []));
   $("list").replaceChildren(...all.slice(0,shown).map(w => item(w)));
   $("more").hidden = all.length <= shown;
   $("status").textContent = all.length ? `지금까지 보증서 ${all.length}장` : "첫 번째 보증서를 만들어 주세요.";
@@ -103,11 +113,11 @@ function render(){
 function draw(){
   const w = wishes.get(open);
   if (!w) return;
-  const ok = of(open).filter(v => !v.ran), ran = of(open).filter(v => v.ran);
+  const ok = signers(open);
   $("seal").textContent = ok.length ? "보증" : "미보증";
   $("title").textContent = w.nickname + "의 보증서";
   $("goal").textContent = "“" + w.message + "”";
-  $("who").textContent = [...ok.map(v => `🖊️ ${v.name} (실패하면 ${v.penalty})`), ...ran.map(v => `🏃 ${v.name} 도주`)].join("\n") || "아직 보증인이 없어요 🥲";
+  $("who").textContent = ok.map(v => `🖊️ ${v.name} (실패하면 ${v.penalty})`).join("\n") || "아직 보증인이 없어요 🥲";
   $("ask").hidden = own.has(open) || signed.has(open);
   $("share").textContent = own.has(open) ? "📨 친구에게 보증 부탁하기" : "📨 이 보증서 공유하기";
   $("like").textContent = (liked.has(open) ? "❤️ 공감했어요 " : "🤍 공감해요 ") + (w.likes || 0);
@@ -115,43 +125,43 @@ function draw(){
 }
 
 function show(id){
-  open = id; dodges = 0; $("no").style.transform = "";
+  open = id; $("link").hidden = true;
   draw();
   if (!$("card").open) $("card").showModal();
 }
 
-async function sign(ran){
+async function sign(){
   const name = $("vname").value.trim(), id = open;
   if (!name) return $("vname").focus();
-  $("yes").disabled = $("no").disabled = true;
+  $("yes").disabled = true;
   const {data, error} = await db.from("vouches")
-    .insert({wish_id:id, name, ran, penalty: ran ? null : $("penalty").value}).select().single();
-  $("yes").disabled = $("no").disabled = false;
+    .insert({wish_id:id, name, ran: false, penalty: $("penalty").value}).select().single();
+  $("yes").disabled = false;
   if (error) return $("who").textContent = "저장하지 못했어요. 잠시 후 다시 눌러 주세요.";
   save("vouched", signed, id);
   vouches.set(data.id, data); render();
   const owner = wishes.get(id).nickname;
   $("card").close();
-  $("rseal").textContent = ran ? "도주" : "보증";
-  $("rtext").textContent = ran ? `🚨 속보\n${name}, ${owner}의\n보증 거절하고 도주 🏃` : `${name}, ${owner}의\n보증을 섰다!\n\n실패하면\n${data.penalty}`;
+  $("rseal").textContent = "보증";
+  $("rtext").textContent = `${name}, ${owner}의\n보증을 섰다!\n\n실패하면\n${data.penalty}`;
   $("result").showModal();
 }
 
-$("yes").onclick = () => sign(false);
-$("no").onclick = () => {
-  if (++dodges < 3) return $("no").style.transform = `translate(${dodges === 1 ? -70 : 60}px, ${dodges === 1 ? -55 : 20}px)`;
-  sign(true);
-};
+$("yes").onclick = sign;
 $("revenge").onclick = () => { $("result").close(); history.replaceState(null,"",location.pathname); scrollTo(0,0); $("nickname").value = $("vname").value; $("message").focus(); };
 $("close").onclick = () => $("card").close();
 $("more").onclick = () => { shown += 10; render(); };
 $("share").onclick = async () => {
-  const url = location.href.split("#")[0] + "#w=" + open;
-  const text = `🚨 [긴급] ${wishes.get(open).nickname}의 2027 보증인으로 지목됨`;
+  if (!location.protocol.startsWith("http")) return $("share").textContent = "vercel.app 주소에서 열어야 공유할 수 있어요";
+  const url = location.origin + location.pathname + "#w=" + open;
+  const text = `🎄 ${wishes.get(open).nickname}의 2027 보증인으로 지목됐어요!`;
+  $("link").value = url; $("link").hidden = false; $("link").select();
   try {
-    if (navigator.share) await navigator.share({text, url});
-    else { await navigator.clipboard.writeText(text + " " + url); $("share").textContent = "복사했어요! DM에 붙여넣기"; }
-  } catch {}
+    if (/Android|iPhone|iPad/i.test(navigator.userAgent) && navigator.share) await navigator.share({text, url});
+    else { await navigator.clipboard.writeText(url); $("share").textContent = "복사했어요! DM에 붙여넣기"; }
+  } catch (e) {
+    if (e.name !== "AbortError") $("share").textContent = "아래 링크를 길게 눌러 복사해 주세요";
+  }
 };
 $("like").onclick = async () => {
   const id = open;
@@ -180,6 +190,14 @@ async function fetchAll(table, map){
     data.forEach(r => map.set(r.id, r));
     if (data.length < 1000) return;
   }
+}
+for (let i = 0; i < 24; i++) {
+  const f = el("span", "❄", "snow");
+  f.style.left = (i*41 % 100) + "%";
+  f.style.fontSize = (9 + i % 4 * 4) + "px";
+  f.style.animationDuration = (8 + i % 6) + "s";
+  f.style.animationDelay = -(i*1.3) + "s";
+  document.body.appendChild(f);
 }
 for (const [table, map] of [["wishes",wishes],["vouches",vouches]])
   db.channel(table).on("postgres_changes", {event:"*", schema:"public", table}, p => {
