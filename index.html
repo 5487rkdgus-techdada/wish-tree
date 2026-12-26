@@ -59,7 +59,8 @@ body{background:linear-gradient(#0b1030,#1d2257 55%,#4a1f3d) fixed}
   <p id="who"></p>
   <div id="ask">
     <input id="vname" maxlength="20" placeholder="보증 설 내 이름" aria-label="보증인 이름">
-    <select id="penalty" aria-label="실패하면 같이 할 벌칙"><option>커피 쏘기 ☕</option><option>치킨 쏘기 🍗</option><option>프사 일주일 바꾸기 🤡</option><option>노래 한 곡 부르기 🎤</option></select>
+    <select id="penalty" aria-label="실패하면 걸 벌칙"><option>스타벅스 기프티콘 5만원 ☕</option><option>치킨 기프티콘 🍗</option><option>10만원 주기 💸</option><option value="etc">기타 (직접 적기) ✏️</option></select>
+    <input id="etc" maxlength="30" placeholder="벌칙을 직접 적어 주세요 (30자)" aria-label="직접 적는 벌칙" hidden>
     <button class="red" id="yes" type="button">🖊️ 보증 선다</button>
   </div>
   <button id="share" type="button">📨 친구에게 보증 부탁하기</button>
@@ -103,8 +104,9 @@ function item(w, label){
 
 function render(){
   const all = newest(wishes).sort((a,b) => (b.likes || 0) - (a.likes || 0));
-  const best = all.filter(w => signers(w.id).length).sort((a,b) => signers(b.id).length - signers(a.id).length)[0];
-  $("news").replaceChildren(...(best ? [item(best,"👑 보증왕 · ")] : []));
+  const score = w => signers(w.id).length + (w.likes || 0);
+  const best = all.filter(w => score(w) > 0).sort((a,b) => score(b) - score(a))[0];
+  $("news").replaceChildren(...(best ? [item(best,"🔥 지금 인기 많은 보증 · ")] : []));
   $("list").replaceChildren(...all.slice(0,shown).map(w => item(w)));
   $("more").hidden = all.length <= shown;
   $("status").textContent = all.length ? `지금까지 보증서 ${all.length}장` : "첫 번째 보증서를 만들어 주세요.";
@@ -117,7 +119,7 @@ function draw(){
   $("seal").textContent = ok.length ? "보증" : "미보증";
   $("title").textContent = w.nickname + "의 보증서";
   $("goal").textContent = "“" + w.message + "”";
-  $("who").textContent = ok.map(v => `🖊️ ${v.name} (실패하면 ${v.penalty})`).join("\n") || "아직 보증인이 없어요 🥲";
+  $("who").textContent = ok.map(v => `🖊️ ${v.name} (실패하면 ${v.penalty})`).join("\n") || "아직 보증인이 없어요 😢";
   $("ask").hidden = own.has(open) || signed.has(open);
   $("share").textContent = own.has(open) ? "📨 친구에게 보증 부탁하기" : "📨 이 보증서 공유하기";
   $("like").textContent = (liked.has(open) ? "❤️ 공감했어요 " : "🤍 공감해요 ") + (w.likes || 0);
@@ -133,9 +135,11 @@ function show(id){
 async function sign(){
   const name = $("vname").value.trim(), id = open;
   if (!name) return $("vname").focus();
+  const penalty = $("penalty").value === "etc" ? $("etc").value.trim() : $("penalty").value;
+  if (!penalty) return $("etc").focus();
   $("yes").disabled = true;
   const {data, error} = await db.from("vouches")
-    .insert({wish_id:id, name, ran: false, penalty: $("penalty").value}).select().single();
+    .insert({wish_id:id, name, ran: false, penalty}).select().single();
   $("yes").disabled = false;
   if (error) return $("who").textContent = "저장하지 못했어요. 잠시 후 다시 눌러 주세요.";
   save("vouched", signed, id);
@@ -148,6 +152,7 @@ async function sign(){
 }
 
 $("yes").onclick = sign;
+$("penalty").onchange = () => $("etc").hidden = $("penalty").value !== "etc";
 $("revenge").onclick = () => { $("result").close(); history.replaceState(null,"",location.pathname); scrollTo(0,0); $("nickname").value = $("vname").value; $("message").focus(); };
 $("close").onclick = () => $("card").close();
 $("more").onclick = () => { shown += 10; render(); };
